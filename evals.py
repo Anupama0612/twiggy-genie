@@ -7,7 +7,9 @@ for it in json.load(open("data/intents.json"))[:n]:
     c = httpx.Client(base_url=base, timeout=300)
     c.headers["Authorization"] = "Bearer " + c.post("/api/eval/token", json=it["profile"]).json()["token"]
     t, calls, tokens, reply = time.time(), 0, [0, 0], ""
-    for line in c.post("/api/chat", json={"message": it["text"]}).text.splitlines():
+    try: lines = c.post("/api/chat", json={"message": it["text"]}).text.splitlines()
+    except httpx.HTTPError as err: lines = [json.dumps({"type": "reply", "text": f"Something failed: {err}"})]
+    for line in lines:
         e = json.loads(line)
         calls += e["type"] == "tool"
         if e["type"] == "usage": tokens = [tokens[0] + e.get("prompt_tokens", 0), tokens[1] + e.get("completion_tokens", 0)]
@@ -17,7 +19,7 @@ for it in json.load(open("data/intents.json"))[:n]:
     bad = []
     if any(core.unsafe(d, core.clean_profile(it["profile"])) for d in dishes): bad.append("diet/allergen")
     if "max_total" in x and cart["total"] > x["max_total"]: bad.append("budget")
-    ok = not bad and not reply.startswith("Something failed")
+    ok = not bad and not reply.startswith(("Something failed", "I couldn't finish"))
     if x.get("asks_clarifying_question"): ok &= "?" in reply and not dishes
     elif x.get("asks_again_above_2000"):
         r = c.post("/api/chat", json={"message": "yes"}).text
